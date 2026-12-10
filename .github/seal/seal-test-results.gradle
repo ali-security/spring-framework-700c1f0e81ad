@@ -1,0 +1,34 @@
+// Seal build support: installed into $GRADLE_USER_HOME/init.d by the test steps.
+allprojects {
+  // Seal: lint/format gates (checkstyle, nohttp, spring-javaformat) never run the code; off.
+  tasks.configureEach { g ->
+    if (g.name.startsWith('checkstyle') || g.name.startsWith('checkFormat')) {
+      g.enabled = false
+    }
+  }
+  tasks.withType(Test).configureEach { t ->
+    t.outputs.cacheIf { false }
+    t.outputs.upToDateWhen { false }
+    t.testLogging {
+      events 'skipped', 'failed'
+      exceptionFormat 'full'
+    }
+    def sealSkipFile = new File(t.project.rootDir, "build/seal-skipped/${t.path.replace(':', '_')}.tsv")
+    t.doFirst { sealSkipFile.delete() }
+    t.afterTest { desc, result ->
+      if (result.resultType.name() == 'SKIPPED') {
+        sealSkipFile.parentFile.mkdirs()
+        def msg = (result.exception?.message ?: '').replaceAll('[\\t\\r\\n]+', ' ')
+        sealSkipFile << "${t.path}\t${desc.className}\t${desc.name}\t${msg}\n"
+      }
+    }
+    t.afterSuite { desc, result ->
+      if (desc.parent == null) {
+        def sealSummary = new File(t.project.rootDir, "build/seal-summary/summary.tsv")
+        sealSummary.parentFile.mkdirs()
+        sealSummary << "${t.path}\t${result.testCount}\t${result.successfulTestCount}\t${result.failedTestCount}\t${result.skippedTestCount}\t${result.resultType}\n"
+        println "TEST SUMMARY ${t.path}: tests=${result.testCount} passed=${result.successfulTestCount} failed=${result.failedTestCount} skipped=${result.skippedTestCount} result=${result.resultType}"
+      }
+    }
+  }
+}
